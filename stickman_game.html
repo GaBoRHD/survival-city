@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Survival City - Por Gabriel</title>
+    <style>
+        body { background: #000; color: white; font-family: 'Segoe UI', sans-serif; margin: 0; text-align: center; overflow: hidden; }
+        .container { max-width: 900px; margin: auto; padding: 20px; height: 100vh; display: flex; flex-direction: column; justify-content: center; }
+        h1 { color: #e74c3c; letter-spacing: 5px; text-shadow: 0 0 10px #e74c3c; margin: 5px 0; }
+        canvas { border: 4px solid #333; box-shadow: 0 0 50px rgba(231, 76, 60, 0.3); background: #111; max-width: 100%; height: auto; }
+        #game-wrapper { position: relative; display: inline-block; margin: auto; }
+        #overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; background: rgba(0,0,0,0.85); z-index: 10; }
+        #play-btn { padding: 15px 40px; font-size: 22px; background: transparent; color: #fff; border: 2px solid #e74c3c; cursor: pointer; transition: 0.3s; letter-spacing: 2px; }
+        #play-btn:hover { background: #e74c3c; box-shadow: 0 0 20px #e74c3c; }
+        .info { margin-top: 15px; color: #888; font-size: 0.9em; }
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h1>SURVIVAL CITY</h1>
+
+        <div id="game-wrapper">
+            <div id="overlay">
+                <h2 id="status-text" style="color: #e74c3c;">SISTEMA LISTO</h2>
+                <button id="play-btn">INICIAR MISIÓN</button>
+            </div>
+            <canvas id="gameCanvas" width="800" height="600"></canvas>
+        </div>
+
+        <div class="info">
+            <p>Usa <b>A/D</b> o <b>Flechas</b> para moverte. Desarrollado por <b>Gabriel</b>.</p>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById("gameCanvas");
+        const ctx = canvas.getContext("2d");
+        const overlay = document.getElementById("overlay");
+        const playBtn = document.getElementById("play-btn");
+
+        let gameStarted = false, gameOver = false, score = 0, startTime = 0;
+        let highScore = localStorage.getItem("highScore") || 0;
+        let obstacles = [], musicStep = 0;
+        const keys = {};
+
+        // --- SOLUCIÓN AL DESPLAZAMIENTO ---
+        window.addEventListener("keydown", function(e) {
+            if(["Space","ArrowUp","ArrowDown","ArrowLeft","ArrowRight"].indexOf(e.code) > -1) {
+                e.preventDefault(); // Esto detiene el movimiento de la página
+            }
+        }, false);
+
+        const player = { x: 400, y: 530, velX: 0, speed: 7, frame: 0 };
+
+        // Audio
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        function sfx(f, t, d, v) {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+            o.type = t; o.frequency.setValueAtTime(f, audioCtx.currentTime);
+            g.gain.setValueAtTime(v, audioCtx.currentTime);
+            g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + d);
+            o.connect(g); g.connect(audioCtx.destination);
+            o.start(); o.stop(audioCtx.currentTime + d);
+        }
+
+        playBtn.addEventListener("click", () => {
+            overlay.classList.add("hidden");
+            gameStarted = true; gameOver = false; score = 0;
+            obstacles = []; startTime = Date.now();
+        });
+
+        window.addEventListener("keydown", e => { 
+            keys[e.key.toLowerCase()] = true; 
+            if(gameOver && e.key.toLowerCase() === 'r') playBtn.click();
+        });
+        window.addEventListener("keyup", e => keys[e.key.toLowerCase()] = false);
+
+        function drawStickman(x, y, frame) {
+            ctx.strokeStyle = "#fff"; ctx.lineWidth = 3; ctx.beginPath();
+            ctx.arc(x, y-40, 8, 0, Math.PI*2); // Cabeza
+            ctx.moveTo(x, y-32); ctx.lineTo(x, y-10); // Cuerpo
+            let swing = Math.sin(frame) * 10;
+            ctx.moveTo(x, y-28); ctx.lineTo(x-15, y-20+swing); // Brazos
+            ctx.moveTo(x, y-28); ctx.lineTo(x+15, y-20-swing);
+            ctx.moveTo(x, y-10); ctx.lineTo(x-10+swing, y); // Piernas
+            ctx.moveTo(x, y-10); ctx.lineTo(x+10-swing, y);
+            ctx.stroke();
+        }
+
+        function update() {
+            if (!gameStarted || gameOver) return;
+            if(musicStep++ % 20 === 0) sfx(110 + (score%4)*20, 'triangle', 0.2, 0.1);
+            score = Math.floor((Date.now() - startTime) / 1000);
+
+            if(keys['a'] || keys['arrowleft']) { player.velX = -player.speed; player.frame += 0.2; }
+            else if(keys['d'] || keys['arrowright']) { player.velX = player.speed; player.frame += 0.2; }
+            else { player.velX *= 0.8; }
+            player.x += player.velX;
+            player.x = Math.max(20, Math.min(780, player.x));
+
+            if(Math.random() < 0.05 + (score/500)) {
+                obstacles.push({x: Math.random()*800, y: -20, s: 10 + Math.random()*20});
+            }
+
+            obstacles.forEach(o => {
+                o.y += 5 + (score/15);
+                if(o.y > 510 && Math.abs(o.x - player.x) < 25) {
+                    gameOver = true;
+                    sfx(60, 'sawtooth', 0.8, 0.2);
+                    if(score > highScore) { highScore = score; localStorage.setItem("highScore", score); }
+                    overlay.classList.remove("hidden");
+                    document.getElementById("status-text").innerHTML = `¡FIN DEL JUEGO!<br>Puntos: ${score}s<br>Récord: ${highScore}s`;
+                    playBtn.innerText = "REINTENTAR (R)";
+                }
+            });
+            obstacles = obstacles.filter(o => o.y < 650);
+        }
+
+        function draw() {
+            ctx.clearRect(0,0,800,600);
+            ctx.fillStyle = "#222"; ctx.fillRect(0, 530, 800, 70);
+            ctx.fillStyle = "#e74c3c";
+            obstacles.forEach(o => { ctx.beginPath(); ctx.arc(o.x, o.y, o.s, 0, Math.PI*2); ctx.fill(); });
+            if(gameStarted && !gameOver) drawStickman(player.x, player.y, player.frame);
+            ctx.fillStyle = "#fff"; ctx.font = "16px Courier New";
+            ctx.textAlign = "left";
+            ctx.fillText(`TIEMPO: ${score}s`, 20, 35);
+            ctx.fillText(`RECORD: ${highScore}s`, 20, 55);
+            update();
+            requestAnimationFrame(draw);
+        }
+        draw();
+    </script>
+</body>
+</html>
